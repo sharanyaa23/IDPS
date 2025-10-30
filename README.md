@@ -1,4 +1,4 @@
-# 🛡️ Enterprise AI-IDPS (Intrusion Detection & Prevention System)# Enterprise AI-IDPS (Intrusion Detection & Prevention System)
+# 🛡️ Enterprise AI-IDPS (Intrusion Detection & Prevention System)
 
 A comprehensive AI-powered Intrusion Detection and Prevention System with real-time threat monitoring, machine learning-based anomaly detection, and automated response capabilities.🔒 **Complete AI-Powered Security Solution**
 
