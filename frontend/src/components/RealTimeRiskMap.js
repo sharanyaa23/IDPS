@@ -29,9 +29,9 @@ const colors = {
 const categoryColors = {
   "Potentially Bad Traffic": "#a855f7",
   "Policy Violation": "#0d9488",
-  "Malware": "#ec4899",
+  Malware: "#ec4899",
   "Attempted Information Leak": "#4f46e5",
-  "Unknown": "#6b7280",
+  Unknown: "#6b7280",
 };
 
 const RealTimeRiskMap = () => {
@@ -48,15 +48,42 @@ const RealTimeRiskMap = () => {
   const [error, setError] = useState(null);
 
   const API_BASE_URL = "http://34.222.107.115:8000";
+  const [mockGeoData, setMockGeoData] = useState({});
 
-  const fetchRiskData = async () => {
+  const fetchRiskData = async (mockDataParam) => {
     setIsLoading(true);
     setError(null);
     try {
       const response = await fetch(`${API_BASE_URL}/api/risk/top_risks`);
       if (!response.ok) throw new Error(`HTTP error: ${response.status}`);
       const data = await response.json();
-      setRiskData(data.top_risks || []);
+      // Start with backend data
+      let merged = (data.top_risks || []).slice();
+      // Use provided mockDataParam first (loaded), otherwise fall back to state
+      const mockToUse = mockDataParam || mockGeoData || {};
+      try {
+        const existingIps = new Set(merged.map((r) => r.ip));
+        Object.keys(mockToUse).forEach((ip) => {
+          if (!existingIps.has(ip)) {
+            merged.push({
+              ip,
+              latitude: mockToUse[ip].latitude,
+              longitude: mockToUse[ip].longitude,
+              country: mockToUse[ip].country,
+              city: mockToUse[ip].city,
+              risk_score: 0,
+              threat_level: "UNKNOWN",
+              last_seen: new Date().toISOString(),
+              connection_count: 0,
+              risk_factors: [],
+              suspicious_activities: [],
+            });
+          }
+        });
+      } catch (e) {
+        console.warn("Failed to merge mock geo data into risk list", e);
+      }
+      setRiskData(merged);
       setCurrentPage(1);
       console.log("Fetched risk data:", data.top_risks);
     } catch (error) {
@@ -84,11 +111,41 @@ const RealTimeRiskMap = () => {
   const analyzeIP = async (ip) => {
     setError(null);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/risk/analyze/${ip}`);
-      if (!response.ok) throw new Error(`HTTP error: ${response.status}`);
-      const data = await response.json();
-      setSelectedIP(data);
-      console.log(`Analyzed IP ${ip}:`, data);
+      // Try backend analyze first
+      let data = null;
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/risk/analyze/${ip}`);
+        if (response.ok) {
+          data = await response.json();
+        }
+      } catch (e) {
+        console.warn("Backend analyze failed, will try mock data", e);
+      }
+
+      // If backend didn't return usable data, fall back to mockGeoData
+      if ((!data || !data.ip) && mockGeoData && mockGeoData[ip]) {
+        data = {
+          ip,
+          latitude: mockGeoData[ip].latitude,
+          longitude: mockGeoData[ip].longitude,
+          country: mockGeoData[ip].country,
+          city: mockGeoData[ip].city,
+          risk_score: data?.risk_score || 0,
+          threat_level: data?.threat_level || "UNKNOWN",
+          last_seen: data?.last_seen || new Date().toISOString(),
+          connection_count: data?.connection_count || 0,
+          risk_factors: data?.risk_factors || [],
+          suspicious_activities: data?.suspicious_activities || [],
+        };
+        console.log("Using mock geo data for", ip, mockGeoData[ip]);
+      }
+
+      if (data) {
+        setSelectedIP(data);
+        console.log(`Analyzed IP ${ip}:`, data);
+      } else {
+        throw new Error("No data from backend or mock file");
+      }
     } catch (error) {
       console.error(`Failed to analyze IP ${ip}:`, error);
       setError(`Failed to analyze IP ${ip}.`);
@@ -97,7 +154,9 @@ const RealTimeRiskMap = () => {
 
   const simulateTraffic = async (ip) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/risk/simulate/${ip}`, { method: "POST" });
+      const response = await fetch(`${API_BASE_URL}/api/risk/simulate/${ip}`, {
+        method: "POST",
+      });
       if (!response.ok) throw new Error(`HTTP error: ${response.status}`);
       const data = await response.json();
       toast.success(data.message, { duration: 3000 });
@@ -108,17 +167,9 @@ const RealTimeRiskMap = () => {
       }, 1000);
     } catch (error) {
       console.error(`Failed to simulate traffic for ${ip}:`, error);
-      toast.error(`Failed to simulate traffic for ${ip}: ${error.message}`, { duration: 5000 });
-    }
-  };
-
-  const getMarkerColor = (threatLevel) => {
-    switch (threatLevel) {
-      case "CRITICAL": return colors.critical;
-      case "HIGH": return colors.high;
-      case "MEDIUM": return colors.medium;
-      case "LOW": return colors.low;
-      default: return colors.minimal;
+      toast.error(`Failed to simulate traffic for ${ip}: ${error.message}`, {
+        duration: 5000,
+      });
     }
   };
 
@@ -132,11 +183,16 @@ const RealTimeRiskMap = () => {
       letterSpacing: "0.5px",
     };
     switch (threatLevel) {
-      case "CRITICAL": return { ...baseStyle, background: colors.critical, color: "white" };
-      case "HIGH": return { ...baseStyle, background: colors.high, color: "white" };
-      case "MEDIUM": return { ...baseStyle, background: colors.medium, color: "white" };
-      case "LOW": return { ...baseStyle, background: colors.low, color: "white" };
-      default: return { ...baseStyle, background: colors.minimal, color: "white" };
+      case "CRITICAL":
+        return { ...baseStyle, background: colors.critical, color: "white" };
+      case "HIGH":
+        return { ...baseStyle, background: colors.high, color: "white" };
+      case "MEDIUM":
+        return { ...baseStyle, background: colors.medium, color: "white" };
+      case "LOW":
+        return { ...baseStyle, background: colors.low, color: "white" };
+      default:
+        return { ...baseStyle, background: colors.minimal, color: "white" };
     }
   };
 
@@ -519,7 +575,9 @@ const RealTimeRiskMap = () => {
                             }}
                           >
                             <strong>Threat Level:</strong>
-                            <span style={getThreatBadgeStyle(risk.threat_level)}>
+                            <span
+                              style={getThreatBadgeStyle(risk.threat_level)}
+                            >
                               {risk.threat_level}
                             </span>
                           </div>
@@ -662,7 +720,9 @@ const RealTimeRiskMap = () => {
                     style={{
                       background: colors.surface,
                       border: `1px solid ${colors.border}`,
-                      borderLeft: `4px solid ${getMarkerColor(risk.threat_level)}`,
+                      borderLeft: `4px solid ${getMarkerColor(
+                        risk.threat_level
+                      )}`,
                       borderRadius: "8px",
                       padding: "12px",
                       marginBottom: "10px",
@@ -696,7 +756,9 @@ const RealTimeRiskMap = () => {
                           width: "6px",
                           height: "6px",
                           borderRadius: "50%",
-                          background: getCategoryColor(risk.category || "Unknown"),
+                          background: getCategoryColor(
+                            risk.category || "Unknown"
+                          ),
                         }}
                       ></div>
                       <span
@@ -745,7 +807,9 @@ const RealTimeRiskMap = () => {
                           borderRadius: "10px",
                           fontSize: "10px",
                           fontWeight: "600",
-                          background: getCategoryColor(risk.category || "Unknown"),
+                          background: getCategoryColor(
+                            risk.category || "Unknown"
+                          ),
                           color: "white",
                         }}
                       >
@@ -775,15 +839,22 @@ const RealTimeRiskMap = () => {
                     }}
                   >
                     <div>
-                      Showing {startIndex + 1}-
-                      {Math.min(endIndex, totalItems)} of {totalItems} IPs
+                      Showing {startIndex + 1}-{Math.min(endIndex, totalItems)}{" "}
+                      of {totalItems} IPs
                     </div>
-                    <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "8px",
+                        alignItems: "center",
+                      }}
+                    >
                       <button
                         onClick={() => goToPage(1)}
                         disabled={currentPage === 1}
                         style={{
-                          background: currentPage === 1 ? colors.border : colors.primary,
+                          background:
+                            currentPage === 1 ? colors.border : colors.primary,
                           color: "white",
                           border: "none",
                           padding: "4px 8px",
@@ -798,7 +869,8 @@ const RealTimeRiskMap = () => {
                         onClick={() => goToPage(currentPage - 1)}
                         disabled={currentPage === 1}
                         style={{
-                          background: currentPage === 1 ? colors.border : colors.primary,
+                          background:
+                            currentPage === 1 ? colors.border : colors.primary,
                           color: "white",
                           border: "none",
                           padding: "4px 8px",
@@ -816,12 +888,18 @@ const RealTimeRiskMap = () => {
                         onClick={() => goToPage(currentPage + 1)}
                         disabled={currentPage === totalPages}
                         style={{
-                          background: currentPage === totalPages ? colors.border : colors.primary,
+                          background:
+                            currentPage === totalPages
+                              ? colors.border
+                              : colors.primary,
                           color: "white",
                           border: "none",
                           padding: "4px 8px",
                           borderRadius: "4px",
-                          cursor: currentPage === totalPages ? "not-allowed" : "pointer",
+                          cursor:
+                            currentPage === totalPages
+                              ? "not-allowed"
+                              : "pointer",
                           fontSize: "12px",
                         }}
                       >
@@ -831,12 +909,18 @@ const RealTimeRiskMap = () => {
                         onClick={() => goToPage(totalPages)}
                         disabled={currentPage === totalPages}
                         style={{
-                          background: currentPage === totalPages ? colors.border : colors.primary,
+                          background:
+                            currentPage === totalPages
+                              ? colors.border
+                              : colors.primary,
                           color: "white",
                           border: "none",
                           padding: "4px 8px",
                           borderRadius: "4px",
-                          cursor: currentPage === totalPages ? "not-allowed" : "pointer",
+                          cursor:
+                            currentPage === totalPages
+                              ? "not-allowed"
+                              : "pointer",
                           fontSize: "12px",
                         }}
                       >
@@ -881,14 +965,20 @@ const RealTimeRiskMap = () => {
                   }}
                 >
                   <div>
-                    <strong style={{ color: colors.secondary }}>Location:</strong>
+                    <strong style={{ color: colors.secondary }}>
+                      Location:
+                    </strong>
                     <div style={{ marginTop: "4px" }}>
                       {selectedIP.city}, {selectedIP.country}
                     </div>
                   </div>
                   <div>
-                    <strong style={{ color: colors.secondary }}>Connections:</strong>
-                    <div style={{ marginTop: "4px" }}>{selectedIP.connection_count}</div>
+                    <strong style={{ color: colors.secondary }}>
+                      Connections:
+                    </strong>
+                    <div style={{ marginTop: "4px" }}>
+                      {selectedIP.connection_count}
+                    </div>
                   </div>
                 </div>
                 <div
@@ -900,7 +990,9 @@ const RealTimeRiskMap = () => {
                   }}
                 >
                   <div>
-                    <strong style={{ color: colors.secondary }}>Risk Score:</strong>
+                    <strong style={{ color: colors.secondary }}>
+                      Risk Score:
+                    </strong>
                     <div
                       style={{
                         marginTop: "4px",
@@ -913,9 +1005,13 @@ const RealTimeRiskMap = () => {
                     </div>
                   </div>
                   <div>
-                    <strong style={{ color: colors.secondary }}>Threat Level:</strong>
+                    <strong style={{ color: colors.secondary }}>
+                      Threat Level:
+                    </strong>
                     <div style={{ marginTop: "4px" }}>
-                      <span style={getThreatBadgeStyle(selectedIP.threat_level)}>
+                      <span
+                        style={getThreatBadgeStyle(selectedIP.threat_level)}
+                      >
                         {selectedIP.threat_level}
                       </span>
                     </div>
@@ -944,19 +1040,25 @@ const RealTimeRiskMap = () => {
                           marginBottom: "4px",
                         }}
                       >
-                        <span style={{ fontWeight: "600", color: colors.primary }}>
+                        <span
+                          style={{ fontWeight: "600", color: colors.primary }}
+                        >
                           {factor.name}
                         </span>
                         <span
                           style={{
                             fontWeight: "600",
-                            color: getMarkerColor(factor.score > 0.5 ? "HIGH" : "LOW"),
+                            color: getMarkerColor(
+                              factor.score > 0.5 ? "HIGH" : "LOW"
+                            ),
                           }}
                         >
                           {factor.score.toFixed(3)}
                         </span>
                       </div>
-                      <div style={{ color: colors.secondary, marginBottom: "4px" }}>
+                      <div
+                        style={{ color: colors.secondary, marginBottom: "4px" }}
+                      >
                         {factor.description}
                       </div>
                       <div
@@ -983,7 +1085,9 @@ const RealTimeRiskMap = () => {
                 </div>
                 {selectedIP.suspicious_activities.length > 0 && (
                   <div style={{ marginTop: "16px" }}>
-                    <strong style={{ color: colors.critical, fontSize: "16px" }}>
+                    <strong
+                      style={{ color: colors.critical, fontSize: "16px" }}
+                    >
                       Suspicious Activities:
                     </strong>
                     <div

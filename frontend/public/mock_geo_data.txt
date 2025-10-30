@@ -1,0 +1,7 @@
+{
+  "114.114.114.114": {"latitude": 39.9042, "longitude": 116.4074, "country": "China", "city": "Beijing"},
+  "192.168.1.100": {"latitude": 37.7749, "longitude": -122.4194, "country": "United States", "city": "San Francisco"},
+  "8.8.8.8": {"latitude": 37.7510, "longitude": -97.8220, "country": "United States", "city": "Mountain View"},
+  "198.51.100.22": {"latitude": 51.5074, "longitude": -0.1278, "country": "United Kingdom", "city": "London"},
+  "203.0.113.10": {"latitude": 35.6762, "longitude": 139.6503, "country": "Japan", "city": "Tokyo"}
+}
